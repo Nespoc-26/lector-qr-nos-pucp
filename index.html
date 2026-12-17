@@ -1,0 +1,157 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lector QR - Inventario NOS PUCP</title>
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f5f8;
+      margin: 0;
+      padding: 20px;
+      color: #17365d;
+      text-align: center;
+    }
+    .contenedor {
+      max-width: 520px;
+      margin: 25px auto;
+      background: white;
+      padding: 22px;
+      border-radius: 14px;
+      box-shadow: 0 3px 15px #0002;
+    }
+    h2 { margin-top: 0; }
+    video {
+      width: 100%;
+      max-height: 380px;
+      background: #111;
+      border-radius: 10px;
+      display: none;
+    }
+    button {
+      width: 100%;
+      padding: 15px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    #iniciar { background: #17365d; color: white; }
+    #cancelar { background: #e5e7eb; color: #17365d; }
+    #estado {
+      margin-top: 16px;
+      padding: 12px;
+      background: #eef2f7;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <div class="contenedor">
+    <h2>Inventario NOS PUCP</h2>
+    <p>Escanea el código QR o de barras del activo.</p>
+
+    <video id="video" playsinline muted></video>
+
+    <button id="iniciar" onclick="iniciar()">ACTIVAR CÁMARA</button>
+    <button id="cancelar" onclick="cerrar()">CANCELAR</button>
+
+    <div id="estado">Presiona Activar cámara para comenzar.</div>
+  </div>
+
+<script>
+let lector = null;
+let controles = null;
+let stream = null;
+let ocupado = false;
+
+async function iniciar() {
+  const estado = document.getElementById('estado');
+  const video = document.getElementById('video');
+
+  cerrar();
+  ocupado = false;
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('El navegador no permite acceder a la cámara.');
+    }
+
+    estado.textContent = 'Solicitando acceso a la cámara...';
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+
+    video.srcObject = stream;
+    video.style.display = 'block';
+    await video.play();
+
+    if (!window.ZXingBrowser) {
+      throw new Error('No se pudo cargar el lector de códigos.');
+    }
+
+    lector = new ZXingBrowser.BrowserMultiFormatReader();
+    estado.textContent = 'Cámara activa. Apunta al código.';
+
+    controles = await lector.decodeFromVideoElement(
+      video,
+      (resultado, error) => {
+        if (resultado && !ocupado) {
+          ocupado = true;
+          const codigo = resultado.getText().trim();
+
+          estado.textContent = 'Código leído: ' + codigo;
+          cerrar();
+
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage({
+              tipo: 'NOS_QR_RESULTADO',
+              codigo: codigo
+            }, '*');
+
+            estado.textContent = 'Código enviado al inventario. Puedes cerrar esta ventana.';
+          } else {
+            estado.textContent = 'Código leído: ' + codigo;
+          }
+        }
+      }
+    );
+
+  } catch (error) {
+    cerrar();
+    estado.textContent = 'No se pudo activar la cámara: ' +
+      (error.message || error.name);
+  }
+}
+
+function cerrar() {
+  if (controles?.stop) {
+    try { controles.stop(); } catch (e) {}
+  }
+  controles = null;
+
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+  }
+  stream = null;
+
+  const video = document.getElementById('video');
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+    video.style.display = 'none';
+  }
+}
+
+window.addEventListener('beforeunload', cerrar);
+</script>
+</body>
+</html>
